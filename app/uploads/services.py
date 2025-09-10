@@ -36,12 +36,21 @@ def process_csv_upload(df: pd.DataFrame, file_name: str, db: Session):
         transaction_ids = df["transaction_id"].tolist()
 
         batch_size = 1000
-        for i in range(0, len(transaction_ids), batch_size):
-            batch_ids = transaction_ids[i:i + batch_size]
-            batch_existing = {id[0] for id in db.query(models.Transaction.transaction_id)
-                            .filter(models.Transaction.transaction_id.in_(batch_ids))
-                            .all()}
-            existing_txn_id.update(batch_existing)
+        for start in range(0, len(transaction_ids), batch_size):
+            end = start + batch_size
+            batch_ids = transaction_ids[start:end]
+
+            # query db for any IDs that already exist in this batch
+            db_rows = db.query(models.Transaction.transaction_id)\
+                        .filter(models.Transaction.transaction_id.in_(batch_ids))\
+                        .all()
+
+            batch_existing = [row[0] for row in db_rows]
+
+            # Add them into the set of already existing IDs
+            for txn_id in batch_existing:
+                existing_txn_id.add(txn_id)
+
                 
         new_rows = df[~df["transaction_id"].isin(existing_txn_id)]
         successful_rows = 0
@@ -50,14 +59,14 @@ def process_csv_upload(df: pd.DataFrame, file_name: str, db: Session):
         transactions = []
         errors = []
 
-        for index, row in new_rows.itertuples():
+        for row in new_rows.itertuples(index=True, name="Row"):
+            
             try:
                 transactions.append(
                     models.Transaction(
                         transaction_id=row.transaction_id,
                         timestamp=row.timestamp.to_pydatetime() if not pd.isnull(row.timestamp) else None,
                         user_id=row.user_id,
-
                         account_age_days=row.account_age_days,
                         customer_tier=row.customer_tier,
                         kyc_level=row.kyc_level,
@@ -79,6 +88,20 @@ def process_csv_upload(df: pd.DataFrame, file_name: str, db: Session):
                         is_vpn_used=bool(row.is_vpn_used),
                         is_proxy_used=bool(row.is_proxy_used),
                         ip_address=row.ip_address,
+                        ip_risk_score=row.ip_risk_score,
+                        location_country=row.location_country,
+                        location_city=row.location_city,
+                        is_new_device=bool(row.is_new_device),
+                        is_new_location=bool(row.is_new_location),
+                        num_failed_attempts_24h=row.num_failed_attempts_24h,
+                        prev_avg_txn_amount=row.prev_avg_txn_amount,
+                        txn_amount_deviation=row.txn_amount_deviation,
+                        daily_avg_spend=row.daily_avg_spend,
+                        total_spend_last_7d=row.total_spend_last_7d,
+                        transaction_recency=row.transaction_recency,
+                        txn_velocity_1h=row.txn_velocity_1h,
+                        txn_velocity_24h=row.txn_velocity_24h,
+                        transaction_success_rate_24h=row.transaction_success_rate_24h,
                         has_multiple_devices=bool(row.has_multiple_devices),
                         is_blacklisted_card=bool(row.is_blacklisted_card),
                         is_blacklisted_device=bool(row.is_blacklisted_device),
