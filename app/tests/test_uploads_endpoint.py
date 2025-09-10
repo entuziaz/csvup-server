@@ -11,7 +11,7 @@ def test_successful_upload(client):
     file = {"file": ("test.csv", io.BytesIO(csv_content.encode("utf-8")), "text/csv")}
     response = client.post("/api/v1/uploads/csv/", files=file)
     assert response.status_code == 201
-    assert response.json()["data"]["rows"] == 1
+    assert response.json()["data"]["successful_rows"] == 1
 
 
 # Invalid file type

@@ -35,7 +35,7 @@ def test_large_csv_performance(client, db_session: Session):
     processing_time = end_time - start_time
     
     assert response.status_code == 201
-    assert response.json()["data"]["rows"] == 1000
+    assert response.json()["data"]["successful_rows"] == 1000
     
     # Verify all records were inserted
     transaction_count = db_session.query(models.Transaction).count()
@@ -75,7 +75,7 @@ def test_extreme_values(client, db_session: Session):
                 print(f"Error message: {response_data['message']}")
     
     assert response.status_code == 201, f"Expected 201, got {response.status_code}. Response: {response.text}"
-    assert response.json()["data"]["rows"] == 4
+    assert response.json()["data"]["successful_rows"] == 4
     
     # Verify records were inserted without crashing
     transaction_count = db_session.query(models.Transaction).count()
