@@ -12,6 +12,8 @@ from app.uploads.schemas import (
 )
 from app.uploads import models
 import logging
+import tempfile
+import os
 
 
 logger = logging.getLogger(__name__)
@@ -36,28 +38,31 @@ async def upload_csv(file: UploadFile = File(...), db: Session = Depends(get_db)
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content={"success": False, "message": "Invalid file type. Please upload a valid CSV file."}
             )
+        logger.info(f"---Received file upload: {file_name}---")
 
-        # Read CSV into a DataFrame
-        content = await file.read()
-        if not content:
-            return JSONResponse(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                content={"success": False, "message": "Empty CSV file."}
-            )
-
-        df = pd.read_csv(io.StringIO(content.decode("utf-8")))
-
+        tmp_path = await save_upload_to_tempfile(file)
+        await file.close()
+        logger.info(f"---Saved uploaded file to temp path: {tmp_path}---")
+        
         # Validate CSV columns
-        is_valid, missing_cols = validate_csv_columns(df)
+        df_iter = pd.read_csv(tmp_path, chunksize=1000)
+        # df_header = pd.read_csv(io.StringIO(tmp_path.decode("utf-8")), nrows=0)
+        first_chunk = next(df_iter) # Read first chunk to validate columns
+
+        is_valid, missing_cols = validate_csv_columns(first_chunk)
         if not is_valid:
             return JSONResponse(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content={"success": False, "message": f"Missing columns: {missing_cols}"}
             )
 
-        # Process CSV
-        result = process_csv_upload(df, file_name, db) 
+        # Process CSV in chunks
+        # df_iter = pd.read_csv(io.StringIO(tmp_path.decode("utf-8")), chunksize=1000)
+        df_iter = pd.read_csv(tmp_path, chunksize=1000) # Reinitialize iterator including first chunk
+
+        result = process_csv_upload(df_iter, file_name, db)
         logger.info(f"Uploaded file {file_name} with {result['successful_rows']} successful rows, {result['failed_rows']} failed rows")
+        # os.remove(tmp_path)  # Clean up temp file
 
         return {
             "success": True,
@@ -76,6 +81,9 @@ async def upload_csv(file: UploadFile = File(...), db: Session = Depends(get_db)
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={"success": False, "message": "An unexpected error occurred while processing the file."}
         )
+    finally:
+        if 'tmp_path' in locals() and os.path.exists(tmp_path):
+            os.remove(tmp_path)  # Ensures temp file is removed in case of error
 
 
 @router.get("/history/", response_model=list[UploadHistoryResponse])
@@ -92,3 +100,25 @@ async def get_upload_history(
     ).offset(skip).limit(limit).all()
     
     return history
+
+
+async def save_upload_to_tempfile(upload_file: UploadFile) -> str:
+    """
+    Save an UploadFile to a temporary file without loading entire file into memory.
+    Returns the path to the temporary file.
+    """
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".csv") as tmp:
+            while True:
+                chunk = await upload_file.read(1024 * 1024)  # 1 MB per chunk
+                if not chunk:
+                    break
+                tmp.write(chunk)
+            tmp_path = tmp.name
+        return tmp_path
+
+    except Exception:
+        # cleanup in case of partial write
+        if 'tmp' in locals() and os.path.exists(tmp.name):
+            os.remove(tmp.name)
+        raise
