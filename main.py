@@ -19,7 +19,7 @@ app = FastAPI(
 )
 
 # CORS
-origins = os.getenv("CORS_ORIGINS", "http://localhost:5173,https://csvup-client.vercel.app").split(",")
+origins = os.getenv("CORS_ORIGINS", "http://localhost:5173","https://csvup-client.vercel.app").split(",")
 
 app.add_middleware(
     CORSMiddleware,
